@@ -89,7 +89,8 @@ export function log(str: string, ...rest: unknown[]) {
   debugLog(str, ...rest)
 }
 
-import { makeGeminiCompatible } from './transforms'
+import { makeGeminiCompatible, dereferenceSchema } from './transforms'
+import { enrichDescriptions, coerceArguments } from './coerce'
 
 type Message = any
 const MESSAGE_BLOCKED = Symbol('MessageBlocked')
@@ -142,6 +143,9 @@ export function mcpProxy({
   let transportToClientClosed = false
   let transportToServerClosed = false
 
+  // Bidirectional shim: store dereferenced original schemas per tool for argument coercion
+  const originalSchemas = new Map<string, Record<string, any>>()
+
   const messageTransformer = createMessageTransformer({
     transformRequestFunction: (request: Message) => {
       // Block tools/call for ignored tools
@@ -162,6 +166,21 @@ export function mcpProxy({
           return MESSAGE_BLOCKED
         }
       }
+      // Bidirectional shim: coerce arguments for tools/call
+      if (request.method === 'tools/call' && request.params?.name && request.params?.arguments) {
+        const toolName = request.params.name
+        const origSchema = originalSchemas.get(toolName)
+        if (origSchema) {
+          request = {
+            ...request,
+            params: {
+              ...request.params,
+              arguments: coerceArguments(request.params.arguments, origSchema),
+            },
+          }
+        }
+      }
+
       return request
     },
     transformResponseFunction: (req: Message, res: Message) => {
@@ -172,10 +191,21 @@ export function mcpProxy({
             ...res.result,
             tools: res.result.tools
               .filter((tool: any) => shouldIncludeTool(ignoredTools, tool.name))
-              .map((tool: any) => ({
-                ...tool,
-                inputSchema: tool.inputSchema ? makeGeminiCompatible(tool.inputSchema) : tool.inputSchema,
-              })),
+              .map((tool: any) => {
+                if (!tool.inputSchema) return tool
+
+                // Store dereferenced original for argument coercion (inbound)
+                const derefed = dereferenceSchema(tool.inputSchema)
+                originalSchemas.set(tool.name, derefed)
+
+                // Transform for Gemini compatibility (outbound)
+                const transformed = makeGeminiCompatible(tool.inputSchema)
+
+                // Enrich descriptions where types were lost (outbound)
+                const enriched = enrichDescriptions(derefed, transformed)
+
+                return { ...tool, inputSchema: enriched }
+              }),
           },
         }
       }

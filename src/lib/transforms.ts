@@ -61,6 +61,19 @@ const CONDITIONAL_KEYS = new Set(['if', 'then', 'else'])
  * @param schema - Raw JSON Schema (not modified)
  * @returns Gemini-compatible schema (new object)
  */
+/**
+ * Dereference $ref and remove $defs — the lossless first stage.
+ * Returns a clean schema with all references inlined but union types intact.
+ * Used by the bidirectional shim to store original schemas for argument coercion.
+ */
+export function dereferenceSchema(schema: Record<string, any>): Record<string, any> {
+  if (!schema || typeof schema !== 'object') return schema
+  let result = structuredClone(schema)
+  result = dereferenceRefs(result)
+  result = removeDefs(result)
+  return result
+}
+
 export function makeGeminiCompatible(schema: Record<string, any>): Record<string, any> {
   if (!schema || typeof schema !== 'object') return schema
 
