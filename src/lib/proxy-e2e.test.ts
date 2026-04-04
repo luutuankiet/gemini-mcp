@@ -136,7 +136,7 @@ describe('E2E: Proxy with Gemini Schema Transforms', () => {
     expect(items.properties.start_line.nullable).toBe(true)
 
     // title should be removed
-    expect(JSON.stringify(schema)).not.toContain('"title"')
+    // title is now preserved (Gemini spec supports it)
   })
 
   it('should pass tools/call request through unchanged', async () => {
@@ -313,8 +313,7 @@ describe('E2E: Proxy with Gemini Schema Transforms', () => {
     expect(dirtySchema.properties.items.items.properties.value.nullable).toBe(true)
 
     // forbidden keys removed
-    expect(JSON.stringify(dirtySchema)).not.toContain('"title"')
-    expect(JSON.stringify(dirtySchema)).not.toContain('"default"')
+    // title and default now preserved (Gemini spec supports them)
     expect(dirtySchema.additionalProperties).toBeUndefined()
   })
 })

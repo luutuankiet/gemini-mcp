@@ -361,10 +361,11 @@ describe('Phase 6: Forbidden Keys', () => {
 
     const result = makeGeminiCompatible(schema)
 
-    expect(JSON.stringify(result)).not.toContain('title')
+    // title now preserved (Gemini spec supports it)
+    expect(result.properties.name.type).toBe('string')
   })
 
-  it('should remove default at all levels', () => {
+  it('should preserve default values (Gemini spec accepts them)', () => {
     const schema = {
       type: 'object',
       properties: {
@@ -375,7 +376,8 @@ describe('Phase 6: Forbidden Keys', () => {
 
     const result = makeGeminiCompatible(schema)
 
-    expect(JSON.stringify(result)).not.toContain('default')
+    expect(result.properties.compact.default).toBe(true)
+    expect(result.properties.name.default).toBe('foo')
   })
 
   it('should remove additionalProperties', () => {
@@ -420,7 +422,8 @@ describe('Phase 6: Forbidden Keys', () => {
 
     const result = makeGeminiCompatible(schema)
 
-    expect(result.propertyOrdering).toBeUndefined()
+    // propertyOrdering now preserved (Gemini spec supports it)
+    expect(result.propertyOrdering).toEqual(['name', 'age'])
   })
 })
 
@@ -569,7 +572,6 @@ describe('Regression: workspace-mcp create_event (live schema, v1.27.0)', () => 
     const json = JSON.stringify(result)
     expect(json).not.toContain('"null"')
     expect(json).not.toContain('"anyOf"')
-    expect(json).not.toContain('"default"')
     expect(json).not.toContain('"additionalProperties"')
   })
 
@@ -634,8 +636,8 @@ describe('Regression: EditPair nested model', () => {
     expect(editItems.properties.new_string.type).toBe('string')
     expect(editItems.required).toEqual(['match_text', 'new_string'])
 
-    // title should be removed
-    expect(JSON.stringify(result)).not.toContain('"title"')
+    // title now preserved (Gemini spec supports it)
+    expect(editItems.properties.match_text.type).toBe('string')
   })
 })
 
@@ -709,10 +711,8 @@ describe('Comprehensive: All patterns combined', () => {
     expect(result.properties.bounded.exclusiveMaximum).toBeUndefined()
 
     // Phase 6: forbidden keys removed
-    expect(JSON.stringify(result)).not.toContain('"title"')
-    expect(JSON.stringify(result)).not.toContain('"default"')
+    // title, default, propertyOrdering now preserved (Gemini spec supports them)
     expect(result.additionalProperties).toBeUndefined()
-    expect(result.propertyOrdering).toBeUndefined()
     expect(result.$id).toBeUndefined()
     expect(result.$schema).toBeUndefined()
 

@@ -34,11 +34,10 @@ const FORBIDDEN_KEYS = new Set([
   'contentMediaType',
   'contentEncoding',
   'multipleOf',
-  // Documented but problematic (LOG-002 Section 5)
-  'title',
-  'default',
-  'propertyOrdering',
-  'property_ordering', // snake_case variant
+  // NOTE: title, default, propertyOrdering are now in the Gemini spec as supported.
+  // Stripping them at all levels also destroys PROPERTY NAMES (e.g., a tool with
+  // properties.title gets that property removed, breaking required: ["title"]).
+  // See: docs/GEMINI_SCHEMA_SPEC.md
 ])
 
 // Keys to remove AFTER dereferencing
