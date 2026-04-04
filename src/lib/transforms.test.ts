@@ -241,12 +241,7 @@ describe('Phase 3: Union Types', () => {
       type: 'object',
       properties: {
         x: {
-          anyOf: [
-            { type: 'string' },
-            { type: 'integer' },
-            { type: 'boolean' },
-            { type: 'null' },
-          ],
+          anyOf: [{ type: 'string' }, { type: 'integer' }, { type: 'boolean' }, { type: 'null' }],
         },
       },
     }
@@ -534,11 +529,7 @@ describe('Regression: workspace-mcp create_event (live schema, v1.27.0)', () => 
         attachments: { anyOf: [{ items: { type: 'string' }, type: 'array' }, { type: 'null' }], default: null },
         add_google_meet: { default: false, type: 'boolean' },
         reminders: {
-          anyOf: [
-            { type: 'string' },
-            { items: { additionalProperties: true, type: 'object' }, type: 'array' },
-            { type: 'null' },
-          ],
+          anyOf: [{ type: 'string' }, { items: { additionalProperties: true, type: 'object' }, type: 'array' }, { type: 'null' }],
           default: null,
         },
         use_default_reminders: { default: true, type: 'boolean' },
@@ -588,11 +579,7 @@ describe('Regression: workspace-mcp create_event (live schema, v1.27.0)', () => 
       type: 'object',
       properties: {
         values: {
-          anyOf: [
-            { type: 'string' },
-            { items: { items: { type: 'string' }, type: 'array' }, type: 'array' },
-            { type: 'null' },
-          ],
+          anyOf: [{ type: 'string' }, { items: { items: { type: 'string' }, type: 'array' }, type: 'array' }, { type: 'null' }],
         },
       },
     }
