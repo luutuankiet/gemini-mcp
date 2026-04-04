@@ -15,19 +15,16 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: Build
-        run: pnpm run build
+        run: npm run build
       - name: Verify package contents
-        run: pnpm pack
+        run: npm pack --dry-run
 
   publish:
     runs-on: ubuntu-latest
@@ -38,25 +35,23 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          # NOTE: no registry-url - it injects NODE_AUTH_TOKEN placeholder
+          # NOTE: no registry-url — it injects NODE_AUTH_TOKEN placeholder
           # which poisons OIDC auth (actions/setup-node#1440)
-      - name: Upgrade npm for OIDC trusted publishing
-        run: npm install -g npm@latest
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: Build
-        run: pnpm run build
+        run: npm run build
       - name: Set version from tag
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          pnpm version "$VERSION" --no-git-tag-version
+          CURRENT=$(node -p "require('./package.json').version")
+          if [ "$VERSION" != "$CURRENT" ]; then
+            npm version "$VERSION" --no-git-tag-version
+          fi
       - name: Determine npm dist-tag
         id: dist-tag
         run: |
@@ -69,7 +64,9 @@ jobs:
             echo "tag=latest" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish to npm (OIDC provenance)
-        run: npm publish --access public --provenance --tag ${{ steps.dist-tag.outputs.tag }}
+        # npm install -g npm@latest breaks on Node 22.22.2 (MODULE_NOT_FOUND promise-retry)
+        # npx runs latest npm without corrupting the global install
+        run: npx -y npm@latest publish --access public --provenance --tag ${{ steps.dist-tag.outputs.tag }}
 
   preview:
     name: Preview (pkg-pr-new)
@@ -78,15 +75,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: Build
-        run: pnpm run build
-      - run: pnpm dlx pkg-pr-new publish --compact --bin
+        run: npm run build
+      - run: npx pkg-pr-new publish --compact --bin

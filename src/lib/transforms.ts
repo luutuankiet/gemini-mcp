@@ -53,7 +53,7 @@ const CONDITIONAL_KEYS = new Set(['if', 'then', 'else'])
  * Transformations applied (in order):
  * 1. Dereference all $ref (inline definitions)
  * 2. Remove $defs, $id, $schema
- * 3. Convert anyOf[T, null] → {type: T, nullable: true}
+ * 3. Flatten anyOf/oneOf unions to single typed schema (Gemini requires `type`)
  * 4. Convert const → enum
  * 5. Convert exclusiveMinimum/Maximum → minimum/maximum
  * 6. Remove forbidden keys: title, default, additionalProperties, etc.
@@ -171,9 +171,15 @@ function removeDefs(schema: Record<string, any>): Record<string, any> {
 /**
  * Handle anyOf, oneOf, and allOf constructs.
  *
- * - anyOf with null: Convert to {type: T, nullable: true}
- * - oneOf: Convert to anyOf (Gemini only supports anyOf)
- * - allOf: Merge schemas
+ * Gemini Schema spec requires `type` on every schema node (Required field).
+ * A typeless anyOf/oneOf union triggers 400 INVALID_ARGUMENT.
+ *
+ * Strategy: always flatten to single typed schema:
+ * - anyOf/oneOf with null: pick first non-null type + nullable: true
+ * - anyOf/oneOf without null: pick first type
+ * - allOf: merge all schemas
+ *
+ * See: https://ai.google.dev/api/caching#Schema
  */
 function handleUnionTypes(schema: Record<string, any>): Record<string, any> {
   function processNode(node: any): any {
@@ -184,25 +190,26 @@ function handleUnionTypes(schema: Record<string, any>): Record<string, any> {
     const result: Record<string, any> = {}
 
     for (const [key, value] of Object.entries(node)) {
-      if (key === 'anyOf' && Array.isArray(value)) {
+      if ((key === 'anyOf' || key === 'oneOf') && Array.isArray(value)) {
+        // Unified anyOf/oneOf handling.
+        // Gemini Schema spec: `type` is REQUIRED on every schema node.
+        // A typeless union {anyOf: [{type: "string"}, {type: "integer"}]}
+        // → 400 INVALID_ARGUMENT: "schema didn't specify the schema type field".
+        // Strategy: always flatten to single typed schema, pick first non-null variant.
+        // See: https://ai.google.dev/api/caching#Schema
         const nonNull = value.filter((v: any) => !isNullType(v))
         const hasNull = value.some((v: any) => isNullType(v))
 
-        if (hasNull && nonNull.length === 1) {
-          // Convert to nullable
+        if (nonNull.length >= 1) {
+          // Flatten: pick first non-null variant as canonical type
           const inner = processNode(nonNull[0])
           Object.assign(result, inner)
-          result.nullable = true
-        } else if (value.length === 1) {
-          // Single-item anyOf, just unwrap
-          Object.assign(result, processNode(value[0]))
+          if (hasNull) result.nullable = true
         } else {
-          // Keep anyOf but process children
-          result.anyOf = value.map((v: any) => processNode(v))
+          // Degenerate: all-null anyOf → string fallback
+          result.type = 'string'
+          if (hasNull) result.nullable = true
         }
-      } else if (key === 'oneOf' && Array.isArray(value)) {
-        // Convert oneOf to anyOf (Gemini only supports anyOf)
-        result.anyOf = value.map((v: any) => processNode(v))
       } else if (key === 'allOf' && Array.isArray(value)) {
         // Merge all schemas in allOf
         let merged: Record<string, any> = {}

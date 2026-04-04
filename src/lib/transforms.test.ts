@@ -198,7 +198,7 @@ describe('Phase 3: Union Types', () => {
     expect(result.properties.x.anyOf).toBeUndefined()
   })
 
-  it('should keep multi-type anyOf (no null)', () => {
+  it('should flatten multi-type anyOf to first type (Gemini requires type)', () => {
     const schema = {
       type: 'object',
       properties: {
@@ -208,10 +208,57 @@ describe('Phase 3: Union Types', () => {
 
     const result = makeGeminiCompatible(schema)
 
-    expect(result.properties.x.anyOf).toHaveLength(2)
+    // Gemini requires `type` on every schema node — can't have typeless anyOf union
+    expect(result.properties.x.type).toBe('string')
+    expect(result.properties.x.anyOf).toBeUndefined()
   })
 
-  it('should convert oneOf to anyOf', () => {
+  it('should strip null from 3-variant anyOf and set nullable', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        reminders: {
+          anyOf: [
+            { type: 'string' },
+            { type: 'array', items: { type: 'object', properties: { method: { type: 'string' }, minutes: { type: 'integer' } } } },
+            { type: 'null' },
+          ],
+        },
+      },
+    }
+
+    const result = makeGeminiCompatible(schema)
+
+    // Flattened to first non-null type (string), nullable set
+    expect(result.properties.reminders.type).toBe('string')
+    expect(result.properties.reminders.nullable).toBe(true)
+    // anyOf completely removed — Gemini requires `type` on every node
+    expect(result.properties.reminders.anyOf).toBeUndefined()
+  })
+
+  it('should strip null from 4-variant anyOf', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        x: {
+          anyOf: [
+            { type: 'string' },
+            { type: 'integer' },
+            { type: 'boolean' },
+            { type: 'null' },
+          ],
+        },
+      },
+    }
+
+    const result = makeGeminiCompatible(schema)
+
+    expect(result.properties.x.type).toBe('string')
+    expect(result.properties.x.nullable).toBe(true)
+    expect(result.properties.x.anyOf).toBeUndefined()
+  })
+
+  it('should flatten oneOf to first type (same as anyOf)', () => {
     const schema = {
       type: 'object',
       properties: {
@@ -221,7 +268,9 @@ describe('Phase 3: Union Types', () => {
 
     const result = makeGeminiCompatible(schema)
 
-    expect(result.properties.x.anyOf).toHaveLength(2)
+    // oneOf treated identically to anyOf — flatten to first type
+    expect(result.properties.x.type).toBe('string')
+    expect(result.properties.x.anyOf).toBeUndefined()
     expect(result.properties.x.oneOf).toBeUndefined()
   })
 
@@ -467,6 +516,95 @@ describe('Regression: LOG-001 FileReadRequest', () => {
   })
 })
 
+describe('Regression: workspace-mcp create_event (live schema, v1.27.0)', () => {
+  it('should handle create_event.reminders 3-variant anyOf from production', () => {
+    // Exact schema captured from workspace-mcp v1.27.0 tools/list on 2026-04-04
+    const schema = {
+      type: 'object',
+      properties: {
+        user_google_email: { type: 'string' },
+        summary: { type: 'string' },
+        start_time: { type: 'string' },
+        end_time: { type: 'string' },
+        calendar_id: { default: 'primary', type: 'string' },
+        description: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
+        location: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
+        attendees: { anyOf: [{ items: { type: 'string' }, type: 'array' }, { type: 'null' }], default: null },
+        timezone: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
+        attachments: { anyOf: [{ items: { type: 'string' }, type: 'array' }, { type: 'null' }], default: null },
+        add_google_meet: { default: false, type: 'boolean' },
+        reminders: {
+          anyOf: [
+            { type: 'string' },
+            { items: { additionalProperties: true, type: 'object' }, type: 'array' },
+            { type: 'null' },
+          ],
+          default: null,
+        },
+        use_default_reminders: { default: true, type: 'boolean' },
+        transparency: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
+      },
+      required: ['user_google_email', 'summary', 'start_time', 'end_time'],
+    }
+
+    const result = makeGeminiCompatible(schema)
+
+    // THE BLOCKER: reminders was anyOf[string, array, null] — must flatten
+    expect(result.properties.reminders.type).toBe('string')
+    expect(result.properties.reminders.nullable).toBe(true)
+    expect(result.properties.reminders.anyOf).toBeUndefined()
+
+    // 2-variant anyOf[T, null] fields should all flatten correctly
+    expect(result.properties.description.type).toBe('string')
+    expect(result.properties.description.nullable).toBe(true)
+    expect(result.properties.attendees.type).toBe('array')
+    expect(result.properties.attendees.nullable).toBe(true)
+    expect(result.properties.attachments.type).toBe('array')
+    expect(result.properties.attachments.nullable).toBe(true)
+
+    // Non-anyOf fields preserved
+    expect(result.properties.summary.type).toBe('string')
+    expect(result.properties.add_google_meet.type).toBe('boolean')
+
+    // Required preserved
+    expect(result.required).toEqual(['user_google_email', 'summary', 'start_time', 'end_time'])
+
+    // Every property has a type (Gemini requirement)
+    for (const [key, prop] of Object.entries(result.properties as Record<string, any>)) {
+      expect(prop.type).toBeDefined()
+    }
+
+    // No forbidden patterns
+    const json = JSON.stringify(result)
+    expect(json).not.toContain('"null"')
+    expect(json).not.toContain('"anyOf"')
+    expect(json).not.toContain('"default"')
+    expect(json).not.toContain('"additionalProperties"')
+  })
+
+  it('should handle modify_sheet_values.values 3-variant anyOf', () => {
+    // Another 3-variant from production: string | array | null
+    const schema = {
+      type: 'object',
+      properties: {
+        values: {
+          anyOf: [
+            { type: 'string' },
+            { items: { items: { type: 'string' }, type: 'array' }, type: 'array' },
+            { type: 'null' },
+          ],
+        },
+      },
+    }
+
+    const result = makeGeminiCompatible(schema)
+
+    expect(result.properties.values.type).toBe('string')
+    expect(result.properties.values.nullable).toBe(true)
+    expect(result.properties.values.anyOf).toBeUndefined()
+  })
+})
+
 describe('Regression: EditPair nested model', () => {
   it('should preserve EditPair structure in propose_and_review schema', () => {
     const schema = {
@@ -563,8 +701,9 @@ describe('Comprehensive: All patterns combined', () => {
     expect(result.properties.nullable_field.type).toBe('string')
     expect(result.properties.nullable_field.nullable).toBe(true)
 
-    // Phase 3: oneOf → anyOf
-    expect(result.properties.union.anyOf).toHaveLength(2)
+    // Phase 3: oneOf → flattened to first type (Gemini requires type)
+    expect(result.properties.union.type).toBe('string')
+    expect(result.properties.union.anyOf).toBeUndefined()
     expect(result.properties.union.oneOf).toBeUndefined()
 
     // Phase 3: allOf → merged
